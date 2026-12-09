@@ -81,6 +81,13 @@ class VehicleController extends Controller
 
     public function destroy(Vehicle $vehicle)
     {
+        // Proteksi: FK bookings.vehicle_id memakai ON DELETE CASCADE, sehingga menghapus kendaraan
+        // akan ikut menghapus SELURUH riwayat booking (termasuk yang sudah disetujui) secara diam-diam.
+        if ($vehicle->bookings()->exists()) {
+            return redirect()->route('vehicle.index')
+                ->with('error', 'Gagal menghapus! Kendaraan ini memiliki riwayat pemesanan di sistem.');
+        }
+
         $vehicle->delete();
 
         return redirect()->route('vehicle.index')->with('success', 'Kendaraan berhasil dihapus');

@@ -9,16 +9,40 @@ use App\Models\Driver;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use App\Exports\BookingExport;
 use App\Exports\PeriodicBookingExport;
 use Maatwebsite\Excel\Facades\Excel;
 
 class BookingController extends Controller
 {
+    /**
+     * Normalisasi parameter sorting dari query string.
+     * - sort_order hanya boleh asc/desc (nilai lain sebelumnya memicu error 500 di orderBy)
+     * - alias vehicle_name/driver_name (dipakai view approver) dipetakan ke vehicle/driver
+     */
+    private function resolveSort(Request $request): array
+    {
+        $sortBy = $request->get('sort_by', 'id');
+        $sortBy = match ($sortBy) {
+            'vehicle_name' => 'vehicle',
+            'driver_name' => 'driver',
+            default => $sortBy,
+        };
+
+        $sortOrder = strtolower((string) $request->get('sort_order', 'desc'));
+        if (!in_array($sortOrder, ['asc', 'desc'], true)) {
+            $sortOrder = 'desc';
+        }
+
+        return [$sortBy, $sortOrder];
+    }
+
     public function index(Request $request)
     {
         $search = $request->get('search');
-        $sortBy = $request->get('sort_by', 'id');
-        $sortOrder = $request->get('sort_order', 'desc');
+        [$sortBy, $sortOrder] = $this->resolveSort($request);
 
         // OPTIMASI: Eager loading approver langsung menggunakan relasi bawaan (pastikan relasi ini ada di Model Booking)
         // Jika belum ada relasi di model, disiasati dengan 'with' user untuk mereduksi N+1 Query
@@ -75,8 +99,7 @@ class BookingController extends Controller
     {
         $user = Auth::user();
         $search = $request->get('search');
-        $sortBy = $request->get('sort_by', 'id');
-        $sortOrder = $request->get('sort_order', 'desc');
+        [$sortBy, $sortOrder] = $this->resolveSort($request);
 
         // Query dasar: Hanya mengambil data di mana user yang login bertindak sebagai Approver 1 atau Approver 2
         $query = Booking::with(['vehicle', 'driver', 'approver1', 'approver2'])
@@ -140,12 +163,22 @@ class BookingController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            'vehicle_id' => 'required',
-            'driver_id' => 'required',
-            'approver_1_id' => 'required',
-            'approver_2_id' => 'required',
+            'vehicle_id' => 'required|exists:vehicles,id',
+            'driver_id' => 'required|exists:drivers,id',
+            'approver_1_id' => [
+                'required',
+                Rule::exists('users', 'id')->where('role', 'approver')->whereNull('deleted_at'),
+            ],
+            'approver_2_id' => [
+                'required',
+                'different:approver_1_id',
+                Rule::exists('users', 'id')->where('role', 'approver')->whereNull('deleted_at'),
+            ],
             'start_date' => 'required|date',
-            'end_date' => 'required|date|after:start_date',
+            'end_date' => 'required|date|after_or_equal:start_date',
+        ], [
+            'approver_2_id.different' => 'Approver 2 harus berbeda dengan Approver 1.',
+            'end_date.after_or_equal' => 'Tanggal selesai tidak boleh sebelum tanggal mulai.',
         ]);
 
         Booking::create([
@@ -176,11 +209,11 @@ class BookingController extends Controller
                 ->with('error', 'Data tidak dapat dihapus karena sudah diproses atau disetujui oleh salah satu approver!');
         }
 
-        // 3. Hapus data log approval yang terkait (jika ada)
-        Approval::where('booking_id', $booking->id)->delete();
-
-        // 4. Hapus data booking
-        $booking->delete();
+        // 3 & 4. Hapus log approval + booking dalam satu transaksi
+        DB::transaction(function () use ($booking) {
+            Approval::where('booking_id', $booking->id)->delete();
+            $booking->delete();
+        });
 
         // 5. Alihkan halaman kembali dengan pesan sukses
         return redirect()->route('admin.booking.index')
@@ -189,28 +222,38 @@ class BookingController extends Controller
 
     public function approve(Request $request, $id)
     {
-        $booking = Booking::findOrFail($id);
         $user = Auth::user();
-        $newStatus = $booking->status;
-        $level = 0;
 
-        if ($user->id == $booking->approver_1_id && $booking->status == 'pending') {
-            $newStatus = 'approved_lvl_1';
-            $level = 1;
-        } elseif ($user->id == $booking->approver_2_id && $booking->status == 'approved_lvl_1') {
-            $newStatus = 'approved_final';
-            $level = 2;
-        }
+        // Transaksi + lock baris: mencegah double-klik / dua request bersamaan
+        // membuat status ganda atau log approval ganda.
+        $level = DB::transaction(function () use ($id, $user) {
+            $booking = Booking::lockForUpdate()->findOrFail($id);
+            $newStatus = null;
+            $level = 0;
+
+            if ($user->id == $booking->approver_1_id && $booking->status == 'pending') {
+                $newStatus = 'approved_lvl_1';
+                $level = 1;
+            } elseif ($user->id == $booking->approver_2_id && $booking->status == 'approved_lvl_1') {
+                $newStatus = 'approved_final';
+                $level = 2;
+            }
+
+            if ($level > 0) {
+                $booking->update(['status' => $newStatus]);
+
+                Approval::create([
+                    'booking_id' => $booking->id,
+                    'approver_id' => $user->id,
+                    'level' => $level,
+                    'status' => 'approved',
+                ]);
+            }
+
+            return $level;
+        });
 
         if ($level > 0) {
-            $booking->update(['status' => $newStatus]);
-
-            Approval::create([
-                'booking_id' => $booking->id,
-                'approver_id' => $user->id,
-                'level' => $level,
-                'status' => 'approved',
-            ]);
             return back()->with('success', 'Persetujuan Level ' . $level . ' berhasil.');
         }
 
@@ -219,31 +262,34 @@ class BookingController extends Controller
 
     public function reject(Request $request, $id)
     {
-        // 1. Cari data booking berdasarkan ID
-        $booking = Booking::findOrFail($id);
         $user = auth()->user();
-        $level = 0;
 
-        // 2. Tentukan level approver mana yang melakukan penolakan
-        if ($user->id == $booking->approver_1_id && $booking->status == 'pending') {
-            $level = 1;
-        } elseif ($user->id == $booking->approver_2_id && $booking->status == 'approved_lvl_1') {
-            $level = 2;
-        }
+        $level = DB::transaction(function () use ($id, $user) {
+            $booking = Booking::lockForUpdate()->findOrFail($id);
+            $level = 0;
 
-        // 3. Jika user yang login adalah approver yang sah dan posisi statusnya sesuai
+            // Tentukan level approver mana yang melakukan penolakan
+            if ($user->id == $booking->approver_1_id && $booking->status == 'pending') {
+                $level = 1;
+            } elseif ($user->id == $booking->approver_2_id && $booking->status == 'approved_lvl_1') {
+                $level = 2;
+            }
+
+            if ($level > 0) {
+                $booking->update(['status' => 'rejected']);
+
+                \App\Models\Approval::create([
+                    'booking_id' => $booking->id,
+                    'approver_id' => $user->id,
+                    'level' => $level,
+                    'status' => 'rejected',
+                ]);
+            }
+
+            return $level;
+        });
+
         if ($level > 0) {
-            // Ubah status booking menjadi 'rejected'
-            $booking->update(['status' => 'rejected']);
-
-            // Catat aksi penolakan ke dalam tabel log approvals
-            \App\Models\Approval::create([
-                'booking_id' => $booking->id,
-                'approver_id' => $user->id,
-                'level' => $level,
-                'status' => 'rejected', // Simpan status rejected di log
-            ]);
-
             return back()->with('success', 'Pengajuan pemesanan kendaraan berhasil ditolak.');
         }
 
@@ -252,47 +298,55 @@ class BookingController extends Controller
 
     public function cancel($id)
     {
-        $booking = Booking::findOrFail($id);
         $user = Auth::user();
 
-        // LOGIKA 1: Pembatalan oleh Approver 1
-        if ($user->id == $booking->approver_1_id) {
-            // Approver 1 hanya bisa membatalkan jika status saat ini 'approved_lvl_1' 
-            // (Artinya Approver 2 BELUM melakukan tindakan approve)
-            if ($booking->status == 'approved_lvl_1') {
-                $booking->update(['status' => 'pending']);
+        return DB::transaction(function () use ($id, $user) {
+            $booking = Booking::lockForUpdate()->findOrFail($id);
 
-                // Hapus data log approval milik approver 1 untuk booking ini
-                Approval::where('booking_id', $booking->id)
-                    ->where('approver_id', $user->id)
-                    ->where('level', 1)
-                    ->delete();
+            // LOGIKA 1: Pembatalan oleh Approver 1
+            if ($user->id == $booking->approver_1_id) {
+                // Hanya bisa membatalkan jika status 'approved_lvl_1' (Approver 2 BELUM bertindak)
+                if ($booking->status == 'approved_lvl_1') {
+                    $booking->update(['status' => 'pending']);
 
-                return back()->with('success', 'Persetujuan Anda berhasil dibatalkan. Status kembali ke Pending.');
+                    Approval::where('booking_id', $booking->id)
+                        ->where('approver_id', $user->id)
+                        ->where('level', 1)
+                        ->delete();
+
+                    return back()->with('success', 'Persetujuan Anda berhasil dibatalkan. Status kembali ke Pending.');
+                }
+
+                return back()->with('error', 'Tidak bisa membatalkan, status pesanan ini sudah berubah (Approver 2 sudah bertindak atau Anda belum menyetujui).');
             }
 
-            return back()->with('error', 'Tidak bisa membatalkan, Approver 2 sudah menyetujui pesanan ini.');
-        }
+            // LOGIKA 2: Pembatalan oleh Approver 2
+            if ($user->id == $booking->approver_2_id) {
+                if ($booking->status == 'approved_final') {
+                    $booking->update(['status' => 'approved_lvl_1']);
 
-        // LOGIKA 2: Pembatalan oleh Approver 2
-        if ($user->id == $booking->approver_2_id) {
-            // Approver 2 bisa membatalkan jika status sudah 'approved_final'
-            if ($booking->status == 'approved_final') {
-                $booking->update(['status' => 'approved_lvl_1']);
+                    Approval::where('booking_id', $booking->id)
+                        ->where('approver_id', $user->id)
+                        ->where('level', 2)
+                        ->delete();
 
-                // Hapus data log approval milik approver 2 untuk booking ini
-                Approval::where('booking_id', $booking->id)
-                    ->where('approver_id', $user->id)
-                    ->where('level', 2)
-                    ->delete();
+                    return back()->with('success', 'Persetujuan Final berhasil dibatalkan. Status kembali ke Level 1.');
+                }
 
-                return back()->with('success', 'Persetujuan Final berhasil dibatalkan. Status kembali ke Level 1.');
+                return back()->with('error', 'Anda belum melakukan approval pada data ini.');
             }
 
-            return back()->with('error', 'Anda belum melakukan approval pada data ini.');
-        }
+            return back()->with('error', 'Anda tidak memiliki hak akses pembatalan.');
+        });
+    }
 
-        return back()->with('error', 'Anda tidak memiliki hak akses pembatalan.');
+    /**
+     * Export seluruh data booking ke Excel (route: admin.booking.export).
+     * Sebelumnya method ini tidak ada sehingga tombol "Export Semua Data" menghasilkan error 500.
+     */
+    public function exportExcel()
+    {
+        return Excel::download(new BookingExport, 'laporan-semua-booking.xlsx');
     }
 
     public function exportPeriodic()

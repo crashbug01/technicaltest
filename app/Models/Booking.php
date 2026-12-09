@@ -30,7 +30,7 @@ class Booking extends Model
     public function approver1()
     {
         // Menghubungkan kolom approver_1_id ke kolom id di tabel users
-        return $this->belongsTo(User::class, 'approver_1_id');
+        return $this->belongsTo(User::class, 'approver_1_id')->withTrashed();
     }
 
     /**
@@ -39,6 +39,6 @@ class Booking extends Model
     public function approver2()
     {
         // Menghubungkan kolom approver_2_id ke kolom id di tabel users
-        return $this->belongsTo(User::class, 'approver_2_id');
+        return $this->belongsTo(User::class, 'approver_2_id')->withTrashed();
     }
 }

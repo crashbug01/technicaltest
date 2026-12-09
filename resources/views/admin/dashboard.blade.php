@@ -40,7 +40,7 @@
                             <div class="d-flex">
                                 <p class="d-flex flex-column">
                                     <!-- Menampilkan total akumulasi booking -->
-                                    <span class="fw-bold fs-5">{{ $totalPending + $totalApproved }} Pesanan</span>
+                                    <span class="fw-bold fs-5">{{ $totalAll ?? ($totalPending + $totalApproved) }} Pesanan</span>
                                     <span>Total Distribusi Operasional</span>
                                 </p>
                                 <p class="ms-auto d-flex flex-column text-end">
@@ -217,41 +217,6 @@
     <!-- jsvectormap -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-    <script>
-        // 1. Render Grafik Tren Bulanan
-        const ctxMonthly = document.getElementById('monthlyChart').getContext('2d');
-        new Chart(ctxMonthly, {
-            type: 'line', // Grafik garis cocok untuk melihat tren dari bulan ke bulan
-            data: {
-                labels: {!! json_encode($labels) !!},
-                datasets: [{
-                    label: 'Jumlah Pesanan Masuk',
-                    data: {!! json_encode($values) !!},
-                    borderColor: '#4e73df',
-                    tension: 0.3
-                }]
-            }
-        });
-
-        // 2. Render Grafik Pemakaian Kendaraan (Bar Chart)
-        const ctxVehicle = document.getElementById('vehicleUsageChart').getContext('2d');
-        new Chart(ctxVehicle, {
-            type: 'bar', // Grafik Batang
-            data: {
-                labels: {!! $vehicleLabels !!}, // Membaca data JSON langsung
-                datasets: [{
-                    label: 'Frekuensi Digunakan (Approved)',
-                    data: {!! $vehicleValues !!},
-                    backgroundColor: '#1cc88a'
-                }]
-            },
-            options: {
-                scales: {
-                    y: { beginAtZero: true, ticks: { stepSize: 1 } }
-                }
-            }
-        });
-    </script>
     <!--end::Script-->
 </body>
 <!--end::Body-->

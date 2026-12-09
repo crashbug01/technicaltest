@@ -86,10 +86,10 @@
 
                                         <!-- Sort: Kendaraan -->
                                         <th>
-                                            <a href="{{ request()->fullUrlWithQuery(['sort_by' => 'vehicle_name', 'sort_order' => (($sortBy ?? '') == 'vehicle_name' && ($sortOrder ?? '') == 'asc') ? 'desc' : 'asc']) }}"
+                                            <a href="{{ request()->fullUrlWithQuery(['sort_by' => 'vehicle', 'sort_order' => (($sortBy ?? '') == 'vehicle' && ($sortOrder ?? '') == 'asc') ? 'desc' : 'asc']) }}"
                                                 class="text-decoration-none text-dark d-block w-100">
                                                 Kendaraan
-                                                @if(($sortBy ?? '') == 'vehicle_name')
+                                                @if(($sortBy ?? '') == 'vehicle')
                                                     <i
                                                         class="fas fa-sort-alpha-{{ ($sortOrder ?? '') == 'asc' ? 'down' : 'up' }} ms-1 text-primary"></i>
                                                 @else
@@ -100,10 +100,10 @@
 
                                         <!-- Sort: Driver -->
                                         <th>
-                                            <a href="{{ request()->fullUrlWithQuery(['sort_by' => 'driver_name', 'sort_order' => (($sortBy ?? '') == 'driver_name' && ($sortOrder ?? '') == 'asc') ? 'desc' : 'asc']) }}"
+                                            <a href="{{ request()->fullUrlWithQuery(['sort_by' => 'driver', 'sort_order' => (($sortBy ?? '') == 'driver' && ($sortOrder ?? '') == 'asc') ? 'desc' : 'asc']) }}"
                                                 class="text-decoration-none text-dark d-block w-100">
                                                 Driver
-                                                @if(($sortBy ?? '') == 'driver_name')
+                                                @if(($sortBy ?? '') == 'driver')
                                                     <i
                                                         class="fas fa-sort-alpha-{{ ($sortOrder ?? '') == 'asc' ? 'down' : 'up' }} ms-1 text-primary"></i>
                                                 @else

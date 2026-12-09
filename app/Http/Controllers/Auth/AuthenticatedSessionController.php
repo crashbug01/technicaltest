@@ -23,9 +23,9 @@ class AuthenticatedSessionController extends Controller
         if (Auth::attempt($credentials)) {
             $request->session()->regenerate();
 
-            return Auth::user()->role === 'admin'
-                ? redirect()->intended('/admin/dashboard')
-                : redirect()->intended('/approver/dashboard');
+            // Selalu arahkan sesuai role. redirect()->intended() dapat membawa approver ke URL admin
+            // (atau sebaliknya) yang tersimpan di session sehingga berujung 403.
+            return redirect()->route('dashboard');
         }
 
         return back()->withErrors(['email' => 'Email atau password salah']);

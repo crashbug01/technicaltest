@@ -27,6 +27,7 @@ class DriverController extends Controller
 
         // 4. Logika Pengurutan (Sort dengan Whitelist Kolom)
         $allowedSorts = ['name', 'phone', 'created_at'];
+        $sortOrder = in_array(strtolower((string) $sortOrder), ['asc', 'desc'], true) ? strtolower($sortOrder) : 'desc';
         if (in_array($sortBy, $allowedSorts)) {
             $query->orderBy($sortBy, $sortOrder);
         } else {

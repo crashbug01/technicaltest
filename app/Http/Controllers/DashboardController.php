@@ -66,6 +66,7 @@ class DashboardController extends Controller
             // Kirim variabel total individu untuk info box di template barunya
             'totalPending' => $statusCounts['pending'],
             'totalApproved' => $statusCounts['approved_final'],
+            'totalAll' => array_sum($statusCounts),
             // Mengubah nilai asosiatif ke array urut [pending, lvl_1, final, rejected] untuk dibaca JavaScript
             'statusCounts' => json_encode(array_values($statusCounts))
         ]);

@@ -34,6 +34,7 @@ class UserController extends Controller
 
         // 4. Logika Pengurutan (Sort)
         $allowedSorts = ['name', 'email', 'created_at'];
+        $sortOrder = in_array(strtolower((string) $sortOrder), ['asc', 'desc'], true) ? strtolower($sortOrder) : 'desc';
         if (in_array($sortBy, $allowedSorts)) {
             $query->orderBy($sortBy, $sortOrder);
         } else {
@@ -63,19 +64,21 @@ class UserController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            // Email harus unik di antara user yang aktif (deleted_at IS NULL)
+            // Email harus unik termasuk akun yang dinonaktifkan (soft delete), karena kolom
+            // users.email memiliki UNIQUE constraint di database. Sebelumnya whereNull('deleted_at')
+            // lolos validasi lalu memicu error 500 (SQLSTATE 23000 duplicate entry).
             'email' => [
                 'required',
                 'string',
                 'email',
                 'max:255',
-                Rule::unique('users')->whereNull('deleted_at')
+                Rule::unique('users', 'email')
             ],
             'password' => 'required|string|min:8',
         ], [
             'name.required' => 'Nama lengkap wajib diisi.',
             'email.required' => 'Alamat email wajib diisi.',
-            'email.unique' => 'Email ini sudah digunakan oleh akun approver aktif.',
+            'email.unique' => 'Email ini sudah digunakan oleh akun lain (termasuk akun yang dinonaktifkan).',
             'password.required' => 'Password wajib diisi.',
             'password.min' => 'Password minimal harus 8 karakter.',
         ]);
@@ -116,7 +119,7 @@ class UserController extends Controller
                 'string',
                 'email',
                 'max:255',
-                Rule::unique('users')->ignore($approver->id)->whereNull('deleted_at')
+                Rule::unique('users', 'email')->ignore($approver->id)
             ],
             'password' => 'nullable|string|min:8',
         ], [

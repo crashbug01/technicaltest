@@ -68,6 +68,26 @@
                         </div> <!-- /.card-header -->
 
                         <div class="card-body p-0 table-responsive">
+                            @if(session('success'))
+                                <div class="p-3 pb-0">
+                                    <div class="alert alert-success alert-dismissible fade show m-0" role="alert">
+                                        <i class="fas fa-check-circle me-1"></i> {{ session('success') }}
+                                        <button type="button" class="btn-close" data-bs-dismiss="alert"
+                                            aria-label="Close"></button>
+                                    </div>
+                                </div>
+                            @endif
+
+                            @if(session('error'))
+                                <div class="p-3 pb-0">
+                                    <div class="alert alert-danger alert-dismissible fade show m-0" role="alert">
+                                        <i class="fas fa-exclamation-circle me-1"></i> {{ session('error') }}
+                                        <button type="button" class="btn-close" data-bs-dismiss="alert"
+                                            aria-label="Close"></button>
+                                    </div>
+                                </div>
+                            @endif
+
                             <table class="table table-bordered table-striped m-0">
                                 <thead>
                                     <tr>

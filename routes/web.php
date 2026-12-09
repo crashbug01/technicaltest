@@ -24,9 +24,9 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware(['role:admin'])->prefix('admin')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'adminIndex'])->name('admin.dashboard');
 
-        Route::resource('vehicle', VehicleController::class);
+        Route::resource('vehicle', VehicleController::class)->except(['show']);
 
-        Route::resource('driver', DriverController::class)->names([
+        Route::resource('driver', DriverController::class)->except(['show'])->names([
             'index' => 'admin.driver.index',
             'create' => 'admin.driver.create',
             'store' => 'admin.driver.store',
@@ -37,7 +37,7 @@ Route::middleware(['auth'])->group(function () {
 
         Route::post('approver/{id}/restore', [UserController::class, 'restore'])->name('admin.approver.restore');
 
-        Route::resource('approver', UserController::class)->names([
+        Route::resource('approver', UserController::class)->except(['show'])->names([
             'index' => 'admin.approver.index',
             'create' => 'admin.approver.create',
             'store' => 'admin.approver.store',
@@ -50,7 +50,7 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('booking/export-periodic', [BookingController::class, 'exportPeriodic'])->name('admin.booking.export_periodic');
 
-        Route::resource('booking', BookingController::class)->names([
+        Route::resource('booking', BookingController::class)->only(['index', 'create', 'store', 'destroy'])->names([
             'index' => 'admin.booking.index',
             'create' => 'admin.booking.create',
             'store' => 'admin.booking.store',
